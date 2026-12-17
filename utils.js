@@ -1,5 +1,5 @@
 /**
- * Protocol primitives for node-zklib.
+ * Protocol primitives shared by the ZK device transports.
  *
  * Contains: checksum, header (de)serialization for both TCP and UDP framings,
  * comm-key derivation (makeCommKey), and the fixed-width record decoders

@@ -1,13 +1,13 @@
 /**
- * node-zklib — public client class.
+ * Public client for ZK protocol-compatible attendance terminals.
  *
  * Owns one ZKLibTCP and one ZKLibUDP transport. Every public method delegates
  * through functionWrapper(), which dispatches based on connectionType
  * ('tcp' | 'udp') and wraps thrown errors as ZKError instances.
  *
- * Connection strategy: createSocket() always tries TCP first; on ECONNREFUSED
- * it falls back to UDP. UDP EADDRINUSE during bind is treated as success
- * (socket already bound from a previous run).
+ * Automatic transport selection tries TCP first and falls back to UDP only
+ * when the TCP connection is refused. A UDP bind or handshake failure is
+ * reported as a connection failure.
  */
 const ZKLibTCP = require('./zklibtcp')
 const ZKLibUDP = require('./zklibudp')
@@ -16,13 +16,14 @@ const { ZKError, ERROR_TYPES } = require('./zkerror')
 
 class ZKLib {
     /**
-     * @param {string} ip          Device IP address.
-     * @param {number} port        Device TCP/UDP port (typically 4370).
-     * @param {number} timeout     Per-request timeout in milliseconds.
-     * @param {number} inport      Local UDP bind port (used only on UDP fallback).
-     * @param {number} [comm_code] Device communication password (0 = disabled).
-     * @param {string} [protocol]  'tcp' | 'udp'. Omit to auto-detect (TCP, then UDP).
-     * @param {{chunkSize?: number}} [options] TCP response chunk settings.
+     * @param {string} ip Device IP address.
+     * @param {number} port Device TCP/UDP port (typically 4370).
+     * @param {number} timeout Maximum wait for an expected response, in milliseconds.
+     * @param {number} inport Local UDP bind port; used only for UDP.
+     * @param {number|object} [comm_code=0] Numeric device Comm Key, or options when no key is used.
+     * @param {'tcp'|'udp'|null} [protocol=null] Transport selection; null tries TCP, then UDP only on connection refusal.
+     * @param {{chunkSize?: number, transferTimeout?: number, connectionTimeout?: number, logger?: (event: string, details: object) => void, debugProtocol?: boolean}} [options]
+     *   TCP chunking, total transfer timeout, connection timeout, and diagnostics.
      */
     constructor(ip, port, timeout, inport, comm_code = 0, protocol = null, options = {}) {
         // Also accept options as the fifth argument for callers that do not use
@@ -162,9 +163,13 @@ class ZKLib {
     }
 
     /**
-     * @param {(received: number, total: number) => void} [cb]
-     *   Progress callback fired as chunks arrive.
-     * @param {{since?: Date|string}} [options] Filter records after the full read.
+     * Read attendance records and optionally filter them by their record time.
+     * The since filter is local: the device read completes before filtering.
+     * Incomplete transfers return their decoded records with err set; callers
+     * must check err before treating the data as complete.
+     *
+     * @param {(received: number, total: number) => void} [cb] Byte progress callback.
+     * @param {{since?: Date|string}} [options] Keep records at or after this time.
      * @returns {Promise<{data: object[], err: Error|null, totalRecords: number, deviceFiltered: false}>}
      */
     async getAttendances(cb, options = {}){

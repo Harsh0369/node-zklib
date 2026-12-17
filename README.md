@@ -1,172 +1,230 @@
-# zkteco-attendance-client
+# ZKTeco Attendance Client
 
-Maintained by [Harsh0369](https://github.com/Harsh0369). Built from the open-source [node-zklib](https://github.com/caobo171/node-zklib) project, this is a Node.js client for ZKTeco biometric attendance terminals. It speaks the ZK binary protocol over TCP or UDP (default port 4370) and adds configurable TCP response chunks, caller-controlled read timeouts, and an optional local `since` filter.
+A Node.js client for ZKTeco biometric attendance terminals. It communicates
+with ZK protocol-compatible devices over TCP or UDP and includes buffered
+large-read handling, configurable TCP transfer settings, and structured errors.
+
+Maintained by [Harsh0369](https://github.com/Harsh0369). This package is based
+on the open-source [node-zklib](https://github.com/caobo171/node-zklib) project.
+
+Device models and firmware vary. A device carrying the ZKTeco name is not
+automatically guaranteed to support every command or record format described
+here. Confirm compatibility against the exact model and firmware you deploy.
 
 ## Install
 
-```bash
+~~~sh
 npm install zkteco-attendance-client
-```
+~~~
+
+The package includes TypeScript declarations and can also be used from
+CommonJS JavaScript.
 
 ## Quick start
 
-```javascript
+~~~js
 const ZKLib = require('zkteco-attendance-client')
 
 async function main() {
-    // ip, port, timeout, udpInPort, options (no comm_code needed here)
-    const zk = new ZKLib('192.168.1.201', 4370, 45000, 4000, { chunkSize: 8192 })
+  const device = new ZKLib(
+    '192.168.1.201', // device IP
+    4370,            // device port
+    45000,           // response/chunk inactivity timeout in milliseconds
+    4000,            // local UDP bind port
+    { chunkSize: 8192 },
+  )
 
-    try {
-        await zk.createSocket()
+  try {
+    await device.createSocket()
 
-        // Snapshot of device state — useful as a health check.
-        console.log(await zk.getInfo())
-        // → { userCounts, logCounts, logCapacity }
+    const info = await device.getInfo()
+    console.log('Device:', info)
 
-        const users = await zk.getUsers()
-        console.log(`users: ${users.data.length}`)
+    const result = await device.getAttendances((received, total) => {
+      console.log('Read ' + received + ' of ' + total + ' bytes')
+    })
 
-        const logs = await zk.getAttendances((received, total) => {
-            console.log(`progress: ${received}/${total}`)
-        })
-        console.log(`logs: ${logs.data.length}`)
-        console.log(`records read from device: ${logs.totalRecords}`)
+    // A timeout or malformed response may include partial records.
+    // Treat the read as complete only when err is null.
+    if (result.err) throw result.err
 
-        const now = await zk.getTime()
-        console.log(`device time: ${now.toISOString()}`)
-
-        // Real-time event subscription — fires on every check-in until disconnect.
-        zk.getRealTimeLogs(event => console.log('event:', event))
-    } catch (err) {
-        console.error(err)
-    } finally {
-        // Skip this if you want the real-time subscription to keep running.
-        await zk.disconnect()
+    console.log('Received ' + result.data.length + ' attendance records')
+  } catch (error) {
+    if (typeof error?.getError === 'function') {
+      console.error(error.getError())
+    } else {
+      console.error(error)
     }
+  } finally {
+    await device.disconnect()
+  }
 }
 
 main()
-```
+~~~
+
+The device must be reachable from the host running Node.js. The default device
+port is **4370**; use the port configured on your terminal if it differs.
 
 ## Constructor
 
-```javascript
-new ZKLib(ip, port, timeout, inport, comm_code, protocol, options)
-// Or, when no Comm Key is configured:
-new ZKLib(ip, port, timeout, inport, options)
-```
+~~~js
+// With a device Comm Key:
+new ZKLib(ip, port, timeout, udpInPort, commCode, protocol, options)
 
-| Argument    | Type    | Default     | Description                                                       |
-|-------------|---------|-------------|-------------------------------------------------------------------|
-| `ip`        | string  | —           | Device IP address.                                                |
-| `port`      | number  | `4370`      | Device TCP/UDP port.                                              |
-| `timeout`   | number  | `10000`     | Per-request timeout in milliseconds.                              |
-| `inport`    | number  | —           | Local UDP bind port (used only on UDP fallback).                  |
-| `comm_code` | number  | `0`         | Device "Comm Key" password. `0` disables auth; set if configured. |
-| `protocol`  | string  | auto-detect | `'tcp'`, `'udp'`, or omit to try TCP then fall back to UDP.       |
-| `options`   | object  | `{}`        | `{ chunkSize, connectionTimeout, transferTimeout, logger, debugProtocol }`. TCP chunks default to `8192` bytes; valid range is `512`–`65472`. Connection timeout defaults to 2 seconds; overall TCP transfer timeout defaults to 15 minutes. |
+// Without a Comm Key:
+new ZKLib(ip, port, timeout, udpInPort, options)
+~~~
 
-The `timeout` argument is also used as the inactivity timeout while receiving chunked data. For example, pass `45000` to allow up to 45 seconds without chunk data before timing out. Smaller chunks may work better with some devices but require more requests.
+| Argument | Default | Purpose |
+| --- | --- | --- |
+| ip | — | Device IP address. |
+| port | 4370 | Device TCP/UDP port. |
+| timeout | 10000 ms | Maximum wait for device responses. On TCP buffered reads it applies per chunk, subject to transferTimeout; on UDP buffered reads it is the overall read timeout. |
+| udpInPort | — | Local port used by UDP. It must be available on the host. |
+| commCode | 0 | Numeric device Comm Key. Leave at 0 when Comm Key authentication is disabled. |
+| protocol | automatic | 'tcp', 'udp', or null/omitted for automatic selection. |
+| options | {} | TCP read, connection, and diagnostic settings described below. |
+
+When protocol selection is automatic, the client tries TCP and falls back to
+UDP only when the TCP connection is refused. Errors such as a timeout or an
+occupied UDP local port are reported as failures; they are not treated as a
+successful connection. Set protocol to 'tcp' or 'udp' to use one transport
+explicitly.
+
+### Options
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| chunkSize | 8192 bytes | TCP data requested per chunk. Accepted values are 512–65472. Smaller chunks create more requests; larger chunks reduce request count but may not suit every device or network. |
+| transferTimeout | 900000 ms | Maximum total time for a TCP buffered read. This caps the whole transfer and is separate from the per-response timeout. |
+| connectionTimeout | 2000 ms | TCP socket connection timeout. |
+| logger | disabled | Receives structured diagnostic events as logger(event, details). |
+| debugProtocol | false | Adds protocol-header diagnostics. Attendance and biometric payload contents are not logged by this option. |
+
+These options are passed to the TCP transport. The positional timeout
+argument controls response waits on both transports, with the buffered-read
+behavior described above. transferTimeout does not add device-side paging or
+date filtering.
+
+## Attendance reads and date filtering
+
+getAttendances() reads the device's attendance data, requesting TCP data in
+chunks where the device supports buffered reads. It accepts a progress callback
+and an optional since filter:
+
+~~~js
+const result = await device.getAttendances(
+  (received, total) => console.log(received + '/' + total + ' bytes'),
+  { since: '2026-01-01T00:00:00Z' },
+)
+
+console.log('Records decoded before filtering:', result.totalRecords)
+console.log('Records returned:', result.data.length)
+console.log('Filtered on device:', result.deviceFiltered) // false
+~~~
+
+since is a **local filter** applied after the device read. It keeps records
+whose recordTime is at or after the supplied Date or date string; it does not
+reduce the amount transferred or avoid a transfer timeout. The standard
+attendance command used here has no verified device-side date-range request,
+so the client does not send speculative commands. totalRecords is the number
+of records decoded before this local filter. If err is set, the read may be
+incomplete and totalRecords may describe only records received so far. When
+err is set, data is returned without applying since. An invalid since value
+throws a TypeError.
 
 ## API
 
-| Method | Returns | Notes |
-|---|---|---|
-| `createSocket(onErr?, onClose?)` | `Promise<void>` | Opens the connection. Tries TCP first, then UDP on `ECONNREFUSED`. Rejects with `ZKError` if neither works. |
-| `getInfo()` | `Promise<{ userCounts, logCounts, logCapacity }>` | Device counters. |
-| `getFirmwareVersion()` | `Promise<string>` | Returns a cleaned firmware version string; rejects if the device response has no recognizable version. |
-| `getUsers()` | `Promise<{ data: User[], err }>` | Shape of `User` differs by transport — see Data shapes. |
-| `getAttendances(onProgress?, options?)` | `Promise<{ data: Record[], err, totalRecords, deviceFiltered }>` | `onProgress(received, total)` fires as chunks arrive. `options.since` filters returned records locally after the full device read; it does not reduce transfer size. The standard attendance-read command used here has no verified date-range request, so the library does not send speculative device commands. It safely uses the local filter and reports `deviceFiltered: false`. |
-| `getRealTimeLogs(onEvent)` | `void` | `onEvent({ userId, attTime })` fires on every check-in. |
-| `getTime()` | `Promise<Date>` | Device's local time. |
-| `clearAttendanceLog()` | `Promise<*>` | Deletes every attendance record. Irreversible. |
-| `disableDevice()` / `enableDevice()` | `Promise<*>` | Locks/unlocks the device UI. |
-| `freeData()` | `Promise<*>` | Releases device buffer; rarely needed — wrappers call it automatically. |
-| `executeCmd(command, data?)` | `Promise<Buffer>` | Sends an arbitrary opcode. |
-| `disconnect()` | `Promise<boolean>` | Sends `CMD_EXIT` then closes the socket. Safe to call twice. |
+| Method | Result | Notes |
+| --- | --- | --- |
+| `createSocket(onError?, onClose?)` | `Promise<void>` | Opens the selected transport. Auto mode tries TCP, then falls back to UDP only on TCP refusal. |
+| `getInfo()` | `Promise<{ userCounts, logCounts, logCapacity }>` | Reads device counters. |
+| `getFirmwareVersion()` | `Promise<string>` | Reads and validates the firmware version response. |
+| `getUsers()` | `Promise<{ data, err }>` | User record shape can vary by transport and firmware. |
+| `getAttendances(onProgress?, options?)` | `Promise<{ data, err, totalRecords, deviceFiltered }>` | Reads logs; optional since filtering happens locally after the read. |
+| `getRealTimeLogs(onEvent)` | `Promise<void>` | Registers a callback for real-time events. The subscription remains active until disconnect. |
+| `getTime()` | `Promise<Date>` | Reads the device's local time. |
+| `getSocketStatus()` | `Promise<unknown>` | Returns the transport status response. |
+| `clearAttendanceLog()` | `Promise<unknown>` | **Deletes all attendance records stored on the device.** It does not only delete records already pulled by this client. |
+| `disableDevice()` / `enableDevice()` | `Promise<unknown>` | Disables or enables device operation. |
+| `freeData()` | `Promise<unknown>` | Releases the device's transfer buffer; normal read methods call it as needed. |
+| `executeCmd(command, data?)` | `Promise<Buffer>` | Sends a protocol command directly. |
+| `disconnect()` | `Promise<boolean>` | Closes the active connection. Safe to call when already disconnected. |
+| `setIntervalSchedule(callback, milliseconds)` / `setTimerSchedule(callback, milliseconds)` | `void` | Convenience scheduling helpers. |
 
-All methods reject with a `ZKError` (see Error handling).
+## Returned records
 
-When supplied, `options.logger(event, details)` receives structured TCP diagnostics. By default, diagnostics are disabled. Setting `debugProtocol: true` adds protocol header bytes only; attendance and biometric payloads are never logged by this diagnostic hook.
+Attendance records have this shape:
 
-## Data shapes
+~~~js
+{ userSn, deviceUserId, recordTime, ip }
+~~~
 
-**User (TCP firmwares — `getUsers()`):**
-```javascript
-{ uid, role, password, name, cardno, userId }
-```
+recordTime is a JavaScript Date. userSn may be absent on some UDP firmware
+variants.
 
-**User (UDP firmwares — older devices, compact 28-byte records):**
-```javascript
-{ uid, role, name, userId }
-```
+TCP user records can include uid, role, password, name, cardno, and userId.
+Older UDP formats may include only uid, role, name, and userId. Handle user
+data as sensitive, especially fields such as password and card numbers.
 
-**Attendance record:**
-```javascript
-{ userSn, deviceUserId, recordTime: Date, ip }
-```
-On UDP the `userSn` field may be absent depending on firmware (records are 16 or 8 bytes vs. 40 on TCP).
+Real-time events are delivered as:
 
-**Real-time event:**
-```javascript
+~~~js
 { userId: string, attTime: Date }
-```
+~~~
 
-## Protocol selection
+## Errors and diagnostics
 
-In automatic mode, `createSocket()` tries TCP first and falls back to UDP only when TCP is refused. Pass `protocol: 'tcp'` or `protocol: 'udp'` to select one transport directly. TCP is preferred because:
+Rejected operations use ZKError, an Error with useful properties such as code,
+ip, command, and transport details when available:
 
-- Frames are length-prefixed, so chunk reassembly is more reliable.
-- The TCP path supports the modern 72-byte user record (includes password, card number).
-- No local-port collision risk.
-
-UDP is used automatically when TCP is refused (for example, a device that only speaks UDP). A UDP local-port conflict such as `EADDRINUSE` is reported as a connection failure; it does not mean the device is connected.
-
-**`comm_code`:** if the device has "Comm Key" set in its admin menu (a numeric password, typically 1–999999), pass it as `comm_code`. The library will derive an auth packet with `makeCommKey()` and send `CMD_AUTH` after `CMD_CONNECT`. Passing `0` (the default) skips auth and works on devices where Comm Key is disabled.
-
-## Error handling
-
-Every rejection is a `ZKError`:
-
-```javascript
-{
-    err: { message, code },  // underlying transport error
-    ip,                       // device IP — useful when polling many devices
-    command,                  // e.g. "[TCP] getUsers"
+~~~js
+try {
+  await device.getInfo()
+} catch (error) {
+  console.error(error.code, error.ip, error.command)
+  console.error(error.getError()) // structured, JSON-safe details
+  console.error(error.toast())    // short human-readable message
 }
-```
+~~~
 
-Helpers:
+Attendance reads can also resolve with an err field and partial data when the
+device transfer is incomplete. Check that field before treating a read as
+complete.
 
-```javascript
-err.toast()      // → human-readable summary
-err.getError()   // → structured object for logging
-```
+Common error codes include ECONNREFUSED, ECONNRESET, ETIMEDOUT,
+CONNECTION_TIMEOUT, DATA_TRANSFER_TIMEOUT, INCOMPLETE_DATA_TRANSFER, and
+INVALID_RESPONSE_LENGTH.
 
-The repository's hardware-free regression suite runs with `npm run test:unit`.
+## Protocol commands
 
-Common `err.code` values: `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT`, `EADDRINUSE`.
+For commands without a convenience method, import constants from the package:
 
-## Extending
-
-For opcodes not covered by a first-class method, use `executeCmd()` with constants from `constants.js`:
-
-```javascript
+~~~js
 const ZKLib = require('zkteco-attendance-client')
 const { COMMANDS } = require('zkteco-attendance-client/constants')
 
-// Unlock the door
-await zk.executeCmd(COMMANDS.CMD_UNLOCK, '')
-```
+const device = new ZKLib('192.168.1.201', 4370, 10000, 4000, {})
+await device.createSocket()
+await device.executeCmd(COMMANDS.CMD_UNLOCK, '')
+~~~
 
-Full opcode reference: <https://github.com/adrobinoga/zk-protocol/blob/master/protocol.md>
+Use direct commands only when you know the target firmware supports them. A
+third-party protocol reference is available at
+<https://github.com/adrobinoga/zk-protocol/blob/master/protocol.md>.
 
-## Tested devices
+## Development
 
-| Model | Transport | Notes |
-|---|---|---|
-| _(maintainers: please open a PR to add your device)_ | | |
+Run the hardware-free protocol regression suite with:
+
+~~~sh
+npm run test:unit
+~~~
+
+The tests cover packet framing, response validation, timeout handling, and a
+large mocked TCP transfer. They do not replace testing with the exact device
+model and firmware you plan to deploy.
 
 ## License
 

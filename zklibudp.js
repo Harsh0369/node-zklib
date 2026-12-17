@@ -1,5 +1,5 @@
 /**
- * UDP transport for node-zklib.
+ * UDP transport for the ZK protocol client.
  *
  * Parallels zklibtcp.js but talks to the device over dgram. Owns its own
  * sessionId/replyId handshake state and reassembles chunked data replies.

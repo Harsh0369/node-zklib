@@ -1,11 +1,10 @@
 /**
- * TCP transport for node-zklib.
+ * TCP transport for the ZK protocol client.
  *
  * Implements the same operation surface as zklibudp.js but over a streamed
- * net.Socket connection. Owns sessionId/replyId handshake state and chunks
- * large data replies into MAX_CHUNK-sized requests. All operations require a
- * prior successful connect(); methods called before connect reject through
- * the executeCmd gate.
+ * net.Socket connection. Owns sessionId/replyId state, reassembles fragmented
+ * frames, and requests large replies in configurable chunks. Operations require
+ * a successful connect(); pre-connect commands are rejected.
  */
 const net = require('net')
 const timeParser = require('./timeParser');
