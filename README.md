@@ -67,7 +67,7 @@ new ZKLib(ip, port, timeout, inport, options)
 | `protocol`  | string  | auto-detect | `'tcp'`, `'udp'`, or omit to try TCP then fall back to UDP.       |
 | `options`   | object  | `{}`        | `{ chunkSize }` controls TCP response chunk bytes. Defaults to `8192`; valid range is `512`–`65472`. |
 
-The `timeout` argument is also used as the inactivity timeout while receiving chunked data. A larger timeout allows slower or busier devices more time to respond. Smaller chunks may work better with some devices but require more requests.
+The `timeout` argument is also used as the inactivity timeout while receiving chunked data. For example, pass `45000` to allow up to 45 seconds without chunk data before timing out. Smaller chunks may work better with some devices but require more requests.
 
 ## API
 
@@ -76,7 +76,7 @@ The `timeout` argument is also used as the inactivity timeout while receiving ch
 | `createSocket(onErr?, onClose?)` | `Promise<void>` | Opens the connection. Tries TCP first, then UDP on `ECONNREFUSED`. Rejects with `ZKError` if neither works. |
 | `getInfo()` | `Promise<{ userCounts, logCounts, logCapacity }>` | Device counters. |
 | `getUsers()` | `Promise<{ data: User[], err }>` | Shape of `User` differs by transport — see Data shapes. |
-| `getAttendances(onProgress?, options?)` | `Promise<{ data: Record[], err, totalRecords, deviceFiltered }>` | `onProgress(received, total)` fires as chunks arrive. `options.since` filters returned records locally after the full device read; it does not reduce transfer size. `deviceFiltered` is always `false`. |
+| `getAttendances(onProgress?, options?)` | `Promise<{ data: Record[], err, totalRecords, deviceFiltered }>` | `onProgress(received, total)` fires as chunks arrive. `options.since` filters returned records locally after the full device read; it does not reduce transfer size. The standard attendance-read command used here has no verified date-range request, so the library does not send speculative device commands. It safely uses the local filter and reports `deviceFiltered: false`. |
 | `getRealTimeLogs(onEvent)` | `void` | `onEvent({ userId, attTime })` fires on every check-in. |
 | `getTime()` | `Promise<Date>` | Device's local time. |
 | `clearAttendanceLog()` | `Promise<*>` | Deletes every attendance record. Irreversible. |
