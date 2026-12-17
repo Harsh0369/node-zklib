@@ -267,7 +267,7 @@ class ZKLibUDP {
           let totalBuffer = Buffer.from([])
 
 
-          const timeout = TIMEOUTS.CHUNK_UDP
+          const timeout = this.timeout || TIMEOUTS.CHUNK_UDP
           let timer = setTimeout(() => {
             internalCallback(totalBuffer, new Error('TIMEOUT WHEN RECEIVING PACKET'))
           }, timeout)

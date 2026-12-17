@@ -37,10 +37,14 @@ const { ZKError } = require('./zkerror');
 class ZKLibTCP {
   is_connect = false;
 
-  constructor(ip, port = 4370, timeout = 10000, comm_code = undefined, encoding = 'UTF-8') {
+  constructor(ip, port = 4370, timeout = 10000, comm_code = undefined, encoding = 'UTF-8', options = {}) {
     this.ip = ip
     this.port = port
     this.timeout = timeout
+    const configuredChunkSize = options && options.chunkSize
+    this.chunkSize = Number.isInteger(configuredChunkSize) && configuredChunkSize >= 512 && configuredChunkSize <= MAX_CHUNK
+      ? configuredChunkSize
+      : 8192
     this.sessionId = null
     this.replyId = 0
     this.socket = null
@@ -296,9 +300,9 @@ class ZKLibTCP {
 
           // We need to split the data to many chunks to receive , because it's to large
           // After receiving all chunk data , we concat it to TotalBuffer variable , that 's the data we want
-          let remain = size % MAX_CHUNK
-          let numberChunks = Math.round(size - remain) / MAX_CHUNK
-          let totalPackets = numberChunks + (remain > 0 ? 1 : 0)
+          const chunkSize = this.chunkSize
+          let totalPackets = Math.ceil(size / chunkSize)
+          let chunkIndex = 0
           let replyData = Buffer.from([])
 
 
@@ -306,14 +310,18 @@ class ZKLibTCP {
           let realTotalBuffer = Buffer.from([])
 
 
-          const timeout = TIMEOUTS.CHUNK_TCP
+          const timeout = this.timeout || TIMEOUTS.CHUNK_TCP
+          let settled = false
           let timer = setTimeout(() => {
             internalCallback(replyData, new Error('TIMEOUT WHEN RECEIVING PACKET'))
           }, timeout)
 
 
           const internalCallback = (replyData, err = null) => {
-            // this.socket && this.socket.removeListener('data', handleOnData)
+            if (settled) return
+            settled = true
+            this.socket && this.socket.removeListener('data', handleOnData)
+            this.socket && this.socket.removeListener('close', handleClose)
             timer && clearTimeout(timer)
             resolve({ data: replyData, err })
 
@@ -330,6 +338,7 @@ class ZKLibTCP {
             }, timeout)
 
             totalBuffer = Buffer.concat([totalBuffer, reply])
+            if (totalBuffer.length < PROTOCOL.TCP_PREFIX_LEN) return
             const packetLength = totalBuffer.readUIntLE(4, 2)
             if (totalBuffer.length >= PROTOCOL.TCP_PREFIX_LEN + packetLength) {
 
@@ -339,36 +348,38 @@ class ZKLibTCP {
               ])
               totalBuffer = totalBuffer.subarray(PROTOCOL.TCP_PREFIX_LEN + packetLength)
 
-              if ((totalPackets > 1 && realTotalBuffer.length === MAX_CHUNK + PROTOCOL.ZK_HEADER_LEN)
-                || (totalPackets === 1 && realTotalBuffer.length === remain + PROTOCOL.ZK_HEADER_LEN)) {
+              const expectedChunkSize = Math.min(chunkSize, size - chunkIndex * chunkSize)
+              if (realTotalBuffer.length === expectedChunkSize + PROTOCOL.ZK_HEADER_LEN) {
 
                 replyData = Buffer.concat([replyData, realTotalBuffer.subarray(PROTOCOL.ZK_HEADER_LEN)])
                 totalBuffer = Buffer.from([])
                 realTotalBuffer = Buffer.from([])
 
+                chunkIndex += 1
                 totalPackets -= 1
                 cb && cb(replyData.length, size)
 
                 if (totalPackets <= 0) {
                   internalCallback(replyData)
+                } else {
+                  this.sendChunkRequest(
+                    chunkIndex * chunkSize,
+                    Math.min(chunkSize, size - chunkIndex * chunkSize),
+                  )
                 }
               }
             }
           }
 
-          this.socket.once('close', () => {
+          const handleClose = () => {
             internalCallback(replyData, new Error('Socket is disconnected unexpectedly'))
-          })
+          }
+          this.socket.once('close', handleClose)
 
           this.socket.on('data', handleOnData);
 
-          for (let i = 0; i <= numberChunks; i++) {
-            if (i === numberChunks) {
-              this.sendChunkRequest(numberChunks * MAX_CHUNK, remain)
-            } else {
-              this.sendChunkRequest(i * MAX_CHUNK, MAX_CHUNK)
-            }
-          }
+          if (totalPackets === 0) internalCallback(replyData)
+          else this.sendChunkRequest(0, Math.min(chunkSize, size))
 
           break;
         }

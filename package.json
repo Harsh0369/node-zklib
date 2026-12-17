@@ -1,28 +1,39 @@
 {
-  "name": "node-zklib",
-  "version": "1.3.0",
-  "description": "light weight module for connect to biometrix device",
+  "name": "zkteco-attendance-client",
+  "version": "1.0.0",
+  "description": "Node.js client for ZKTeco biometric attendance devices with chunked TCP reads and configurable timeouts",
   "main": "zklib.js",
-  "scripts": {
-    "test": "node test"
-  },
+  "types": "index.d.ts",
+  "files": [
+    "README.md",
+    "constants.js",
+    "helpers/",
+    "index.d.ts",
+    "timeParser.js",
+    "utils.js",
+    "zkerror.js",
+    "zklib.js",
+    "zklibtcp.js",
+    "zklibudp.js"
+  ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/caobo171/node-zklib.git"
+    "url": "git+https://github.com/Harsh0369/node-zklib.git"
   },
   "keywords": [
     "zkteco",
     "zklib",
+    "zkteco-attendance-client",
     "node-zklib",
     "attendance-device",
     "attendance",
     "biometrix-device"
   ],
-  "author": "caobo171",
+  "author": "Harsh0369",
   "license": "ISC",
   "bugs": {
-    "url": "https://github.com/caobo171/node-zklib/issues"
+    "url": "https://github.com/Harsh0369/node-zklib/issues"
   },
-  "homepage": "https://github.com/caobo171/node-zklib#readme",
+  "homepage": "https://github.com/Harsh0369/node-zklib#readme",
   "dependencies": {}
 }

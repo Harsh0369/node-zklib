@@ -22,12 +22,21 @@ class ZKLib {
      * @param {number} inport      Local UDP bind port (used only on UDP fallback).
      * @param {number} [comm_code] Device communication password (0 = disabled).
      * @param {string} [protocol]  'tcp' | 'udp'. Omit to auto-detect (TCP, then UDP).
+     * @param {{chunkSize?: number}} [options] TCP response chunk settings.
      */
-    constructor(ip, port, timeout, inport, comm_code = 0, protocol = null) {
+    constructor(ip, port, timeout, inport, comm_code = 0, protocol = null, options = {}) {
+        // Also accept options as the fifth argument for callers that do not use
+        // a device communication code: new ZKLib(ip, port, timeout, inport, { chunkSize }).
+        if (comm_code && typeof comm_code === 'object') {
+            options = comm_code
+            comm_code = 0
+            protocol = null
+        }
+
         // null until createSocket() succeeds; functionWrapper rejects calls before then.
         this.connectionType = protocol
 
-        this.zklibTcp = new ZKLibTCP(ip, port, timeout, comm_code)
+        this.zklibTcp = new ZKLibTCP(ip, port, timeout, comm_code, undefined, options)
         this.zklibUdp = new ZKLibUDP(ip, port, timeout, inport, comm_code)
         this.interval = null
         this.timer = null
@@ -165,13 +174,34 @@ class ZKLib {
     /**
      * @param {(received: number, total: number) => void} [cb]
      *   Progress callback fired as chunks arrive.
-     * @returns {Promise<{ data: object[], err: Error|null }>} Attendance records.
+     * @param {{since?: Date|string}} [options] Filter records after the full read.
+     * @returns {Promise<{data: object[], err: Error|null, totalRecords: number, deviceFiltered: false}>}
      */
-    async getAttendances(cb){
-        return await this.functionWrapper(
+    async getAttendances(cb, options = {}){
+        if (cb && typeof cb === 'object') {
+            options = cb
+            cb = undefined
+        }
+        const since = options?.since == null ? null : new Date(options.since)
+        if (since && !Number.isFinite(since.getTime())) {
+            throw new TypeError('Invalid attendance since date')
+        }
+
+        const result = await this.functionWrapper(
             ()=> this.zklibTcp.getAttendances(cb),
             ()=> this.zklibUdp.getAttendances(cb),
         )
+        const totalRecords = result.data.length
+        if (!since || result.err) {
+            return { ...result, totalRecords, deviceFiltered: false }
+        }
+
+        return {
+            ...result,
+            data: result.data.filter(record => record.recordTime instanceof Date && record.recordTime >= since),
+            totalRecords,
+            deviceFiltered: false,
+        }
     }
 
     /**

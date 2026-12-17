@@ -1,23 +1,21 @@
-# node-zklib
+# zkteco-attendance-client
 
-Lightweight Node.js client for ZKTeco biometric attendance terminals. Speaks the ZK binary protocol over TCP or UDP (default port 4370). No native dependencies.
+Maintained by [Harsh0369](https://github.com/Harsh0369). Built from the open-source [node-zklib](https://github.com/caobo171/node-zklib) project, this is a Node.js client for ZKTeco biometric attendance terminals. It speaks the ZK binary protocol over TCP or UDP (default port 4370) and adds configurable TCP response chunks, caller-controlled read timeouts, and an optional local `since` filter.
 
 ## Install
 
 ```bash
-npm install node-zklib
-# or
-yarn add node-zklib
+npm install zkteco-attendance-client
 ```
 
 ## Quick start
 
 ```javascript
-const ZKLib = require('node-zklib')
+const ZKLib = require('zkteco-attendance-client')
 
 async function main() {
-    // ip, port, timeout, udpInPort, comm_code, protocol
-    const zk = new ZKLib('192.168.1.201', 4370, 10000, 4000, 0, 'tcp')
+    // ip, port, timeout, udpInPort, options (no comm_code needed here)
+    const zk = new ZKLib('192.168.1.201', 4370, 45000, 4000, { chunkSize: 8192 })
 
     try {
         await zk.createSocket()
@@ -33,6 +31,7 @@ async function main() {
             console.log(`progress: ${received}/${total}`)
         })
         console.log(`logs: ${logs.data.length}`)
+        console.log(`records read from device: ${logs.totalRecords}`)
 
         const now = await zk.getTime()
         console.log(`device time: ${now.toISOString()}`)
@@ -53,7 +52,9 @@ main()
 ## Constructor
 
 ```javascript
-new ZKLib(ip, port, timeout, inport, comm_code, protocol)
+new ZKLib(ip, port, timeout, inport, comm_code, protocol, options)
+// Or, when no Comm Key is configured:
+new ZKLib(ip, port, timeout, inport, options)
 ```
 
 | Argument    | Type    | Default     | Description                                                       |
@@ -64,6 +65,9 @@ new ZKLib(ip, port, timeout, inport, comm_code, protocol)
 | `inport`    | number  | —           | Local UDP bind port (used only on UDP fallback).                  |
 | `comm_code` | number  | `0`         | Device "Comm Key" password. `0` disables auth; set if configured. |
 | `protocol`  | string  | auto-detect | `'tcp'`, `'udp'`, or omit to try TCP then fall back to UDP.       |
+| `options`   | object  | `{}`        | `{ chunkSize }` controls TCP response chunk bytes. Defaults to `8192`; valid range is `512`–`65472`. |
+
+The `timeout` argument is also used as the inactivity timeout while receiving chunked data. For example, pass `45000` to allow up to 45 seconds without chunk data before timing out. Smaller chunks may work better with some devices but require more requests.
 
 ## API
 
@@ -72,7 +76,7 @@ new ZKLib(ip, port, timeout, inport, comm_code, protocol)
 | `createSocket(onErr?, onClose?)` | `Promise<void>` | Opens the connection. Tries TCP first, then UDP on `ECONNREFUSED`. Rejects with `ZKError` if neither works. |
 | `getInfo()` | `Promise<{ userCounts, logCounts, logCapacity }>` | Device counters. |
 | `getUsers()` | `Promise<{ data: User[], err }>` | Shape of `User` differs by transport — see Data shapes. |
-| `getAttendances(onProgress?)` | `Promise<{ data: Record[], err }>` | `onProgress(received, total)` fires as chunks arrive. |
+| `getAttendances(onProgress?, options?)` | `Promise<{ data: Record[], err, totalRecords, deviceFiltered }>` | `onProgress(received, total)` fires as chunks arrive. `options.since` filters returned records locally after the full device read; it does not reduce transfer size. The standard attendance-read command used here has no verified date-range request, so the library does not send speculative device commands. It safely uses the local filter and reports `deviceFiltered: false`. |
 | `getRealTimeLogs(onEvent)` | `void` | `onEvent({ userId, attTime })` fires on every check-in. |
 | `getTime()` | `Promise<Date>` | Device's local time. |
 | `clearAttendanceLog()` | `Promise<*>` | Deletes every attendance record. Irreversible. |
@@ -144,8 +148,8 @@ Common `err.code` values: `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT`, `EADDRINUSE
 For opcodes not covered by a first-class method, use `executeCmd()` with constants from `constants.js`:
 
 ```javascript
-const ZKLib = require('node-zklib')
-const { COMMANDS } = require('node-zklib/constants')
+const ZKLib = require('zkteco-attendance-client')
+const { COMMANDS } = require('zkteco-attendance-client/constants')
 
 // Unlock the door
 await zk.executeCmd(COMMANDS.CMD_UNLOCK, '')
