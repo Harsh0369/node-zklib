@@ -1,14 +1,19 @@
 {
   "name": "zkteco-attendance-client",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Node.js client for ZKTeco biometric attendance devices with chunked TCP reads and configurable timeouts",
   "main": "zklib.js",
   "types": "index.d.ts",
+  "scripts": {
+    "test:unit": "node --test tests/*.test.js"
+  },
   "files": [
     "README.md",
     "constants.js",
     "helpers/",
     "index.d.ts",
+    "tcpFrameParser.js",
+    "tests/",
     "timeParser.js",
     "utils.js",
     "zkerror.js",

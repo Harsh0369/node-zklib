@@ -13,16 +13,29 @@ const ERROR_TYPES = {
     ETIMEDOUT: 'ETIMEDOUT',
 }
 
-class ZKError {
+class ZKError extends Error {
     /**
      * @param {Error} err     The underlying error.
      * @param {string} command  Logical command name (e.g. "[TCP] getUsers").
      * @param {string} ip       Device IP for correlation.
      */
     constructor(err, command, ip) {
-        this.err = err
+        const cause = err instanceof Error ? err : new Error(String(err ?? 'Unknown device error'))
+        super(cause.message, { cause })
+        this.name = 'ZKError'
+        this.code = cause.code || 'DEVICE_ERROR'
+        this.stack = cause.stack || this.stack
+        this.err = cause
         this.ip = ip
         this.command = command
+        for (const key of [
+            'port', 'transport', 'operation', 'requestCommandId', 'requestCommandName',
+            'responseCommandId', 'responseCommandName', 'responseLength',
+            'expectedResponseLength', 'elapsedMs', 'retryable', 'originalCode',
+            'tcpError', 'udpError',
+        ]) {
+            if (cause[key] !== undefined) this[key] = cause[key]
+        }
     }
 
     /**
@@ -45,13 +58,41 @@ class ZKError {
      */
     getError() {
         return {
+            name: this.name,
+            message: this.message,
+            code: this.code,
             err: {
                 message: this.err.message,
                 code: this.err.code,
+                name: this.err.name,
+                stack: this.err.stack,
+                cause: this.err.cause ? {
+                    name: this.err.cause.name,
+                    message: this.err.cause.message,
+                    code: this.err.cause.code,
+                } : undefined,
             },
             ip: this.ip,
             command: this.command,
+            port: this.port,
+            transport: this.transport,
+            operation: this.operation,
+            requestCommandId: this.requestCommandId,
+            requestCommandName: this.requestCommandName,
+            responseCommandId: this.responseCommandId,
+            responseCommandName: this.responseCommandName,
+            responseLength: this.responseLength,
+            expectedResponseLength: this.expectedResponseLength,
+            elapsedMs: this.elapsedMs,
+            retryable: this.retryable,
+            originalCode: this.originalCode,
+            tcpError: this.tcpError,
+            udpError: this.udpError,
         }
+    }
+
+    toJSON() {
+        return this.getError()
     }
 }
 

@@ -238,7 +238,7 @@ module.exports.exportErrorMessage = (commandValue)=>{
         }
     }
 
-    return 'AN UNKNOWN ERROR'
+    return `UNKNOWN_COMMAND(${commandValue})`
 }
 
 // True when the packet is an unsolicited real-time attendance event.
@@ -260,8 +260,13 @@ module.exports.isEventPacketTCP = (data) => {
 // than a reply to our last request. Used to skip event packets while waiting on
 // a data reply — they would otherwise be parsed as part of the data stream.
 module.exports.isEventPacketUDP = (data) => {
-  const commandId = decodeUDPHeader(data.subarray(0, PROTOCOL.ZK_HEADER_LEN)).commandId
-  return commandId === COMMANDS.CMD_REG_EVENT
+  if (!Buffer.isBuffer(data) || data.length < PROTOCOL.ZK_HEADER_LEN) return false
+  try {
+    const commandId = decodeUDPHeader(data.subarray(0, PROTOCOL.ZK_HEADER_LEN)).commandId
+    return commandId === COMMANDS.CMD_REG_EVENT
+  } catch (_) {
+    return false
+  }
 }
 
 module.exports.makeCommKey = (key, sessionId, ticks = AUTH.COMM_KEY_TICKS) => {

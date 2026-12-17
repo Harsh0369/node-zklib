@@ -4,7 +4,7 @@ declare class ZKLib {
     port: number,
     timeout: number,
     inport: number,
-    options: { chunkSize?: number },
+    options: { chunkSize?: number; transferTimeout?: number; connectionTimeout?: number; logger?: (event: string, details: Record<string, unknown>) => void; debugProtocol?: boolean },
   );
   constructor(
     ip: string,
@@ -13,7 +13,7 @@ declare class ZKLib {
     inport: number,
     comm_code?: number,
     protocol?: "tcp" | "udp" | null,
-    options?: { chunkSize?: number },
+    options?: { chunkSize?: number; transferTimeout?: number; connectionTimeout?: number; logger?: (event: string, details: Record<string, unknown>) => void; debugProtocol?: boolean },
   );
 
   createSocket(
@@ -39,6 +39,7 @@ declare class ZKLib {
   getRealTimeLogs(callback: (event: { userId: string; attTime: Date }) => void): Promise<void>;
   getTime(): Promise<Date>;
   getInfo(): Promise<{ userCounts: number; logCounts: number; logCapacity: number }>;
+  getFirmwareVersion(): Promise<string>;
   getSocketStatus(): Promise<unknown>;
   freeData(): Promise<unknown>;
   clearAttendanceLog(): Promise<unknown>;

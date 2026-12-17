@@ -65,7 +65,7 @@ new ZKLib(ip, port, timeout, inport, options)
 | `inport`    | number  | —           | Local UDP bind port (used only on UDP fallback).                  |
 | `comm_code` | number  | `0`         | Device "Comm Key" password. `0` disables auth; set if configured. |
 | `protocol`  | string  | auto-detect | `'tcp'`, `'udp'`, or omit to try TCP then fall back to UDP.       |
-| `options`   | object  | `{}`        | `{ chunkSize }` controls TCP response chunk bytes. Defaults to `8192`; valid range is `512`–`65472`. |
+| `options`   | object  | `{}`        | `{ chunkSize, connectionTimeout, transferTimeout, logger, debugProtocol }`. TCP chunks default to `8192` bytes; valid range is `512`–`65472`. Connection timeout defaults to 2 seconds; overall TCP transfer timeout defaults to 15 minutes. |
 
 The `timeout` argument is also used as the inactivity timeout while receiving chunked data. For example, pass `45000` to allow up to 45 seconds without chunk data before timing out. Smaller chunks may work better with some devices but require more requests.
 
@@ -75,6 +75,7 @@ The `timeout` argument is also used as the inactivity timeout while receiving ch
 |---|---|---|
 | `createSocket(onErr?, onClose?)` | `Promise<void>` | Opens the connection. Tries TCP first, then UDP on `ECONNREFUSED`. Rejects with `ZKError` if neither works. |
 | `getInfo()` | `Promise<{ userCounts, logCounts, logCapacity }>` | Device counters. |
+| `getFirmwareVersion()` | `Promise<string>` | Returns a cleaned firmware version string; rejects if the device response has no recognizable version. |
 | `getUsers()` | `Promise<{ data: User[], err }>` | Shape of `User` differs by transport — see Data shapes. |
 | `getAttendances(onProgress?, options?)` | `Promise<{ data: Record[], err, totalRecords, deviceFiltered }>` | `onProgress(received, total)` fires as chunks arrive. `options.since` filters returned records locally after the full device read; it does not reduce transfer size. The standard attendance-read command used here has no verified date-range request, so the library does not send speculative device commands. It safely uses the local filter and reports `deviceFiltered: false`. |
 | `getRealTimeLogs(onEvent)` | `void` | `onEvent({ userId, attTime })` fires on every check-in. |
@@ -86,6 +87,8 @@ The `timeout` argument is also used as the inactivity timeout while receiving ch
 | `disconnect()` | `Promise<boolean>` | Sends `CMD_EXIT` then closes the socket. Safe to call twice. |
 
 All methods reject with a `ZKError` (see Error handling).
+
+When supplied, `options.logger(event, details)` receives structured TCP diagnostics. By default, diagnostics are disabled. Setting `debugProtocol: true` adds protocol header bytes only; attendance and biometric payloads are never logged by this diagnostic hook.
 
 ## Data shapes
 
@@ -112,13 +115,13 @@ On UDP the `userSn` field may be absent depending on firmware (records are 16 or
 
 ## Protocol selection
 
-`createSocket()` always tries TCP first. TCP is preferred because:
+In automatic mode, `createSocket()` tries TCP first and falls back to UDP only when TCP is refused. Pass `protocol: 'tcp'` or `protocol: 'udp'` to select one transport directly. TCP is preferred because:
 
 - Frames are length-prefixed, so chunk reassembly is more reliable.
 - The TCP path supports the modern 72-byte user record (includes password, card number).
 - No local-port collision risk.
 
-UDP is used when TCP `connect()` fails with `ECONNREFUSED` (i.e., the device only speaks UDP). On bind, UDP `EADDRINUSE` is treated as success — the underlying socket is already bound from a previous run.
+UDP is used automatically when TCP is refused (for example, a device that only speaks UDP). A UDP local-port conflict such as `EADDRINUSE` is reported as a connection failure; it does not mean the device is connected.
 
 **`comm_code`:** if the device has "Comm Key" set in its admin menu (a numeric password, typically 1–999999), pass it as `comm_code`. The library will derive an auth packet with `makeCommKey()` and send `CMD_AUTH` after `CMD_CONNECT`. Passing `0` (the default) skips auth and works on devices where Comm Key is disabled.
 
@@ -140,6 +143,8 @@ Helpers:
 err.toast()      // → human-readable summary
 err.getError()   // → structured object for logging
 ```
+
+The repository's hardware-free regression suite runs with `npm run test:unit`.
 
 Common `err.code` values: `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT`, `EADDRINUSE`.
 

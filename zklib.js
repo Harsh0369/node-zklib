@@ -33,8 +33,9 @@ class ZKLib {
             protocol = null
         }
 
-        // null until createSocket() succeeds; functionWrapper rejects calls before then.
-        this.connectionType = protocol
+        // Preserve the caller's transport choice separately from the active transport.
+        this.requestedProtocol = protocol === 'tcp' || protocol === 'udp' ? protocol : null
+        this.connectionType = null
 
         this.zklibTcp = new ZKLibTCP(ip, port, timeout, comm_code, undefined, options)
         this.zklibUdp = new ZKLibUDP(ip, port, timeout, inport, comm_code)
@@ -101,62 +102,51 @@ class ZKLib {
      * @returns {Promise<void>} Rejects with ZKError if neither transport connects.
      */
     async createSocket(cbErr, cbClose){
-        try{
-            if(!this.zklibTcp.socket){
-                try{
-                    await this.zklibTcp.createSocket(cbErr,cbClose)
-                   
-
-                }catch(err){
-                    throw err;
-                }
-              
-                try{
-                    await this.zklibTcp.connect();
-                    this.zklibTcp.is_connect = true
-                }catch(err){
-                    throw err;
-                }
-            }      
-
-            this.connectionType = 'tcp'
-
-        }catch(err){
-            try{
-                await this.zklibTcp.disconnect()
-            }catch(err){}
-
-            if(err.code !== ERROR_TYPES.ECONNREFUSED){
-                return Promise.reject(new ZKError(err, 'TCP CONNECT' , this.ip))
-            }
-
+        const connectUdp = async () => {
             try {
-                if(!this.zklibUdp.socket){
-                    await this.zklibUdp.createSocket(cbErr, cbClose)
-                    await this.zklibUdp.connect()
-                }   
-                
+                if (!this.zklibUdp.socket) await this.zklibUdp.createSocket(cbErr, cbClose)
+                if (!this.zklibUdp.is_connect) await this.zklibUdp.connect()
                 this.connectionType = 'udp'
-            }catch(err){
-
-
-
-                if(err.code !== 'EADDRINUSE'){
-                    this.connectionType = null
-                    try{
-                        await this.zklibUdp.disconnect()
-                        this.zklibUdp.socket = null
-                        this.zklibTcp.socket = null
-                    }catch(err){}
-
-
-                    return Promise.reject(new ZKError(err, 'UDP CONNECT' , this.ip))
-                }else{
-                    this.connectionType = 'udp'
-                    
-                }
-                
+            } catch (err) {
+                this.connectionType = null
+                try { await this.zklibUdp.disconnect() } catch (_) {}
+                throw err
             }
+        }
+
+        if (this.requestedProtocol === 'udp') {
+            try { return await connectUdp() } catch (err) {
+                throw new ZKError(err, 'UDP CONNECT', this.ip)
+            }
+        }
+
+        let tcpError = null
+        try {
+            if (!this.zklibTcp.socket) await this.zklibTcp.createSocket(cbErr, cbClose)
+            if (!this.zklibTcp.is_connect) await this.zklibTcp.connect()
+            this.connectionType = 'tcp'
+            return
+        } catch (err) {
+            tcpError = err
+            this.connectionType = null
+            try { await this.zklibTcp.disconnect() } catch (_) {}
+        }
+
+        if (this.requestedProtocol === 'tcp' || tcpError.code !== ERROR_TYPES.ECONNREFUSED) {
+            throw new ZKError(tcpError, 'TCP CONNECT', this.ip)
+        }
+
+        try {
+            await connectUdp()
+        } catch (udpErr) {
+            const fallbackError = Object.assign(new Error(`TCP connection was refused and UDP fallback failed: ${udpErr.message}`), {
+                code: udpErr.code || 'UDP_FALLBACK_FAILED',
+                cause: udpErr,
+                tcpError: { code: tcpError.code, message: tcpError.message },
+                udpError: { code: udpErr.code, message: udpErr.message },
+                transport: 'udp',
+            })
+            throw new ZKError(fallbackError, 'UDP CONNECT', this.ip)
         }
     }
 
@@ -271,6 +261,16 @@ class ZKLib {
         return await this.functionWrapper(
             ()=> this.zklibTcp.getInfo(),
             ()=>this.zklibUdp.getInfo()
+        )
+    }
+
+    /**
+     * Return the cleaned firmware version string reported by the device.
+     */
+    async getFirmwareVersion(){
+        return await this.functionWrapper(
+            ()=> this.zklibTcp.getFirmwareVersion(),
+            ()=> this.zklibUdp.getFirmwareVersion()
         )
     }
 
