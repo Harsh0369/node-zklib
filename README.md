@@ -1,6 +1,6 @@
 # zkteco-attendance-client
 
-Fork of [node-zklib](https://github.com/caobo171/node-zklib), a lightweight Node.js client for ZKTeco biometric attendance terminals. It speaks the ZK binary protocol over TCP or UDP (default port 4370) and adds configurable TCP response chunks, caller-controlled read timeouts, and an optional local `since` filter.
+Maintained by [Harsh0369](https://github.com/Harsh0369). Built from the open-source [node-zklib](https://github.com/caobo171/node-zklib) project, this is a Node.js client for ZKTeco biometric attendance terminals. It speaks the ZK binary protocol over TCP or UDP (default port 4370) and adds configurable TCP response chunks, caller-controlled read timeouts, and an optional local `since` filter.
 
 ## Install
 
