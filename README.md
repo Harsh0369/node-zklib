@@ -124,6 +124,11 @@ console.log('Records returned:', result.data.length)
 console.log('Filtered on device:', result.deviceFiltered) // false
 ~~~
 
+Some older ESSL/ZKTeco-compatible firmware sends a `CMD_PREPARE_DATA`
+acknowledgement before returning each requested `CMD_DATA` chunk. The TCP
+transport treats that marker as intermediate and continues waiting for the
+actual chunk while retaining transfer timeout and completeness checks.
+
 since is a **local filter** applied after the device read. It keeps records
 whose recordTime is at or after the supplied Date or date string; it does not
 reduce the amount transferred or avoid a transfer timeout. The standard
