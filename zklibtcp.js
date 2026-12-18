@@ -471,16 +471,19 @@ class ZKLibTCP {
       while (Buffer.isBuffer(frame) && frame.length >= PROTOCOL.TCP_FULL_HEADER_LEN) {
         const response = frame.subarray(PROTOCOL.TCP_PREFIX_LEN)
         const header = this._decodeReply(response, COMMANDS.CMD_DATA_RDY)
-        if (header.commandId !== COMMANDS.CMD_PREPARE_DATA) return frame
+        // A few legacy terminals acknowledge each CMD_DATA_RDY with ACK_OK
+        // before returning the requested CMD_DATA payload. Keep waiting for the
+        // payload; an ACK is never counted as transferred attendance bytes.
+        if (![COMMANDS.CMD_PREPARE_DATA, COMMANDS.CMD_ACK_OK].includes(header.commandId)) return frame
 
-        this._diagnostic('data-chunk-prepare-ack', {
+        this._diagnostic(header.commandId === COMMANDS.CMD_ACK_OK ? 'data-chunk-ack' : 'data-chunk-prepare-ack', {
           chunkOffset: start,
           responseCommandId: header.commandId,
           responseLength: frame.length,
         })
         const remainingTimeout = deadline - Date.now()
         if (remainingTimeout <= 0) {
-          throw Object.assign(new Error('Timed out waiting for data after CMD_PREPARE_DATA acknowledgement'), {
+          throw Object.assign(new Error(`Timed out waiting for data after ${exportErrorMessage(header.commandId)} acknowledgement`), {
             code: 'DATA_TRANSFER_TIMEOUT', retryable: true, ...metadata,
           })
         }
