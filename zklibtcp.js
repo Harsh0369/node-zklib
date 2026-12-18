@@ -460,7 +460,34 @@ class ZKLibTCP {
     reqData.writeUInt32LE(start, 0)
     reqData.writeUInt32LE(size, 4)
     const buf = createTCPHeader(COMMANDS.CMD_DATA_RDY, this.sessionId, this.replyId, reqData)
-    return this._sendAndWait(buf, timeout, 'data transfer', { requestCommandId: COMMANDS.CMD_DATA_RDY, chunkOffset: start, expectedLength: size })
+    const metadata = { requestCommandId: COMMANDS.CMD_DATA_RDY, chunkOffset: start, expectedLength: size }
+    const deadline = Date.now() + timeout
+
+    return this._sendAndWait(buf, timeout, 'data transfer', metadata).then(async frame => {
+      // Some older ESSL/ZKTeco-compatible firmware answers READ_BUFFER with a
+      // CMD_PREPARE_DATA marker before sending the requested CMD_DATA frame.
+      // Treat it as an intermediate acknowledgement and keep waiting for the
+      // actual chunk, instead of reporting a false device rejection.
+      while (Buffer.isBuffer(frame) && frame.length >= PROTOCOL.TCP_FULL_HEADER_LEN) {
+        const response = frame.subarray(PROTOCOL.TCP_PREFIX_LEN)
+        const header = this._decodeReply(response, COMMANDS.CMD_DATA_RDY)
+        if (header.commandId !== COMMANDS.CMD_PREPARE_DATA) return frame
+
+        this._diagnostic('data-chunk-prepare-ack', {
+          chunkOffset: start,
+          responseCommandId: header.commandId,
+          responseLength: frame.length,
+        })
+        const remainingTimeout = deadline - Date.now()
+        if (remainingTimeout <= 0) {
+          throw Object.assign(new Error('Timed out waiting for data after CMD_PREPARE_DATA acknowledgement'), {
+            code: 'DATA_TRANSFER_TIMEOUT', retryable: true, ...metadata,
+          })
+        }
+        frame = await this._nextFrame(remainingTimeout, 'data transfer', metadata)
+      }
+      return frame
+    })
   }
 
 

@@ -211,6 +211,46 @@ test('mock device completes handshake and transfers the known 1.2 MB payload in 
   await tcp.disconnect()
 })
 
+test('TCP chunk read accepts a legacy CMD_PREPARE_DATA acknowledgement before each data frame', async t => {
+  const transfer = Buffer.alloc(9000)
+  for (let i = 0; i < transfer.length; i++) transfer[i] = (i * 17) & 0xff
+
+  const server = net.createServer(socket => {
+    const parser = new TcpFrameParser()
+    socket.on('data', data => {
+      for (const request of parser.push(data)) {
+        const command = request.readUInt16LE(PROTOCOL.TCP_PREFIX_LEN)
+        const reqData = request.subarray(PROTOCOL.TCP_FULL_HEADER_LEN)
+        if (command === COMMANDS.CMD_CONNECT || command === COMMANDS.CMD_EXIT) {
+          socket.write(makeFrame(COMMANDS.CMD_ACK_OK, Buffer.alloc(0), 123, 1))
+        } else if (command === COMMANDS.CMD_DATA_WRRQ) {
+          const size = Buffer.alloc(5)
+          size.writeUInt32LE(transfer.length, 1)
+          socket.write(makeFrame(COMMANDS.CMD_PREPARE_DATA, size, 123, 2))
+        } else if (command === COMMANDS.CMD_DATA_RDY) {
+          const start = reqData.readUInt32LE(0)
+          const requested = reqData.readUInt32LE(4)
+          const chunk = transfer.subarray(start, start + requested)
+          socket.write(Buffer.concat([
+            makeFrame(COMMANDS.CMD_PREPARE_DATA),
+            makeFrame(COMMANDS.CMD_DATA, chunk, 123, 3),
+          ]))
+        }
+      }
+    })
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => server.close(resolve)))
+
+  const tcp = new ZKLibTCP('127.0.0.1', server.address().port, 500, undefined, 'utf8', { chunkSize: 8192 })
+  await tcp.createSocket()
+  assert.equal(await tcp.connect(), true)
+  const result = await tcp.readWithBuffer(Buffer.from([1, 13, 0, 0]))
+  assert.equal(result.err, null)
+  assert.deepEqual(result.data, transfer)
+  await tcp.disconnect()
+})
+
 test('getInfo validates response length before reading fixed offsets', async () => {
   const tcp = new ZKLibTCP('127.0.0.1')
   tcp.executeCmd = async () => makeFrame(COMMANDS.CMD_ACK_OK).subarray(PROTOCOL.TCP_PREFIX_LEN)
