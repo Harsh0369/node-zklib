@@ -133,7 +133,10 @@ class ZKLib {
             try { await this.zklibTcp.disconnect() } catch (_) {}
         }
 
-        if (this.requestedProtocol === 'tcp' || tcpError.code !== ERROR_TYPES.ECONNREFUSED) {
+        // Some devices answer the TCP handshake with 6001 while their UDP
+        // transport still accepts the standard protocol. Probe UDP in auto mode.
+        const tryUdp = tcpError.code === ERROR_TYPES.ECONNREFUSED || tcpError.responseCommandId === 6001
+        if (this.requestedProtocol === 'tcp' || !tryUdp) {
             throw new ZKError(tcpError, 'TCP CONNECT', this.ip)
         }
 

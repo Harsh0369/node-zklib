@@ -144,6 +144,17 @@ test('TCP refused fallback is limited to auto mode', async () => {
   assert.equal(automatic.connectionType, 'udp')
 })
 
+test('automatic transport retries UDP after TCP handshake response 6001', async () => {
+  const client = new ZKLib('127.0.0.1', 4370, 1000, 4000)
+  client.zklibTcp.createSocket = async () => { client.zklibTcp.socket = {} }
+  client.zklibTcp.connect = async () => { throw Object.assign(new Error('alternate handshake'), { responseCommandId: 6001 }) }
+  client.zklibTcp.disconnect = async () => { client.zklibTcp.socket = null }
+  client.zklibUdp.createSocket = async () => { client.zklibUdp.socket = {} }
+  client.zklibUdp.connect = async () => { client.zklibUdp.is_connect = true }
+  await client.createSocket()
+  assert.equal(client.connectionType, 'udp')
+})
+
 test('UDP buffered read handles exact-size transfers without sending an empty final chunk', async () => {
   const udp = new ZKLibUDP('127.0.0.1', 4370, 500, 4000)
   const socket = new EventEmitter()
