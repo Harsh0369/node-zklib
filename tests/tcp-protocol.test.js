@@ -74,11 +74,32 @@ test('response waiters time out with an operation-specific code and remove thems
   assert.equal(tcp._frameWaiters.length, 0)
 })
 
-test('TCP handshake requires an accepted acknowledgement and reports missing keys', async () => {
+test('TCP handshake authenticates with Comm Key 0 when requested', async () => {
   const tcp = new ZKLibTCP('127.0.0.1')
-  tcp.executeCmd = async () => makeUDPReply(COMMANDS.CMD_ACK_UNAUTH, 19)
-  await assert.rejects(tcp.connect(), { code: 'AUTHENTICATION_REQUIRED' })
-  assert.equal(tcp.is_connect, false)
+  const commands = []
+  tcp.executeCmd = async command => {
+    commands.push(command)
+    return command === COMMANDS.CMD_CONNECT
+      ? makeUDPReply(COMMANDS.CMD_ACK_UNAUTH, 19)
+      : makeUDPReply(COMMANDS.CMD_ACK_OK, 19)
+  }
+  assert.equal(await tcp.connect(), true)
+  assert.deepEqual(commands, [COMMANDS.CMD_CONNECT, COMMANDS.CMD_AUTH])
+  assert.equal(tcp.is_connect, true)
+})
+
+test('TCP handshake treats response 6001 as a legacy authentication request', async () => {
+  const tcp = new ZKLibTCP('127.0.0.1', 4370, 1000, 0)
+  const commands = []
+  tcp.executeCmd = async command => {
+    commands.push(command)
+    return command === COMMANDS.CMD_CONNECT
+      ? makeUDPReply(6001, 19)
+      : makeUDPReply(COMMANDS.CMD_ACK_OK, 19)
+  }
+  assert.equal(await tcp.connect(), true)
+  assert.deepEqual(commands, [COMMANDS.CMD_CONNECT, COMMANDS.CMD_AUTH])
+  assert.equal(tcp.is_connect, true)
 })
 
 test('TCP handshake rejects an explicit device error instead of reporting connected', async () => {

@@ -323,16 +323,12 @@ class ZKLibTCP {
       this._diagnostic('protocol-handshake-succeeded', { responseCommandId: handshake.commandId })
       return true
     }
-    if (handshake.commandId === COMMANDS.CMD_ACK_UNAUTH) {
+    // Some firmware reports the legacy authentication-required state as 6001.
+    // Keep the standard CMD_AUTH exchange, including Comm Key 0, as the original
+    // node-zklib client does for CMD_ACK_UNAUTH.
+    if (handshake.commandId === COMMANDS.CMD_ACK_UNAUTH || handshake.commandId === 6001) {
       this._diagnostic('authentication-required', { responseCommandId: handshake.commandId })
-      if (this.comm_code === undefined || this.comm_code === null || this.comm_code === 0) {
-        throw Object.assign(new Error('Device requires a communication key'), {
-          code: 'AUTHENTICATION_REQUIRED', ip: this.ip, port: this.port, transport: 'tcp',
-          operation: 'connect', requestCommandId: COMMANDS.CMD_CONNECT,
-          responseCommandId: handshake.commandId,
-        })
-      }
-      const authReply = await this.executeCmd(COMMANDS.CMD_AUTH, makeCommKey(this.comm_code, this.sessionId))
+      const authReply = await this.executeCmd(COMMANDS.CMD_AUTH, makeCommKey(this.comm_code ?? 0, this.sessionId))
       const auth = this._decodeReply(authReply, COMMANDS.CMD_AUTH)
       if (auth.commandId !== COMMANDS.CMD_ACK_OK) {
         throw this._responseError(auth, COMMANDS.CMD_AUTH, 'AUTHENTICATION_FAILED')
